@@ -2,13 +2,15 @@ const { app, BrowserWindow, ipcMain, Notification, nativeImage } = require('elec
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { createSummaryVault, sendSummary } = require('./summary-vault');
+const { createTaskbarAttention } = require('./taskbar-attention');
+const taskbarAttention = createTaskbarAttention();
 let summaryVault;
 
 // Allow self-signed certs (existing behavior).
 app.commandLine.appendSwitch('ignore-certificate-errors');
 
 let mainWindow;
-let hasPendingMention = false;
+let pendingNotification = null;
 let isMiniMode = false;
 const BASE_TITLE = '🤔';
 const NORMAL_SIZE = { width: 900, height: 700 };
@@ -66,15 +68,17 @@ function createWindow() {
   // mainWindow.webContents.openDevTools();
 
   mainWindow.on('closed', () => {
+    taskbarAttention.stop();
+    pendingNotification = null;
     mainWindow = null;
   });
 
-  // 포커스 시: 플래시 중지, 태그 인디케이터 제거
+  // 사용자가 창으로 돌아오면 수신 인디케이터 제거.
   mainWindow.on('focus', () => {
     if (!mainWindow) return;
-    mainWindow.flashFrame(false);
-    if (hasPendingMention) {
-      hasPendingMention = false;
+    taskbarAttention.stop(mainWindow);
+    if (pendingNotification) {
+      pendingNotification = null;
       mainWindow.setTitle(BASE_TITLE);
     }
   });
@@ -121,20 +125,24 @@ ipcMain.on('set-mini-mode', (_, mini) => {
   }
 });
 
-// 일반 메시지 알림 (주황색 깜빡임)
-ipcMain.on('show-notification', () => {
+// 작업표시줄만 알리고 제목 표시는 합친다. 창/캡션 깜빡임은 요청하지 않는다.
+function markPendingNotification(mention = false) {
   if (!mainWindow || mainWindow.isFocused()) return;
-  mainWindow.flashFrame(true);
+  const next = mention ? 'mention' : 'message';
+  if (pendingNotification === next || pendingNotification === 'mention') return;
+  if (!pendingNotification) taskbarAttention.start(mainWindow);
+  pendingNotification = next;
+  mainWindow.setTitle((mention ? '🔵 ' : '● ') + BASE_TITLE);
+}
+
+ipcMain.on('show-notification', () => {
+  markPendingNotification();
 });
 
-// 태그 알림 (제목 표시 + 깜빡임, 포커스 전까지 유지)
+// 태그 알림: 비강제 제목 표시와 기존 무음 알림 유지.
 ipcMain.on('show-mention', () => {
   if (!mainWindow) return;
-  hasPendingMention = true;
-  mainWindow.setTitle('🔵 ' + BASE_TITLE);
-  if (!mainWindow.isFocused()) {
-    mainWindow.flashFrame(true);
-  }
+  markPendingNotification(true);
   if (Notification.isSupported()) {
     new Notification({ title: '새로운 일정 알림', silent: true }).show();
   }
