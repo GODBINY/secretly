@@ -1,6 +1,12 @@
 const { ipcRenderer, webFrame } = require('electron');
 const fs = require('fs');
 const path = require('path');
+const { canSummarize } = require('./summary-policy');
+const { createSummaryUI } = require('./summary-ui');
+const summaryUI = createSummaryUI({ document, canSummarize,
+  device: payload => ipcRenderer.invoke('private-summary', payload),
+  context: () => ({ server: SERVER_URL, userId, roomId: currentRoomId, type: currentRoomType, socket })
+});
 
 // 서버 주소 (localStorage에서 불러오거나 기본값 사용)
 let SERVER_URL = localStorage.getItem('serverUrl') || 'https://localhost:3000';
@@ -25,6 +31,19 @@ const ZOOM_STEP = 0.1;
 const ASSETS_DIR = path.join(__dirname, '..', 'assets');
 const APP_ICON_STORAGE_KEY = 'selectedAppIcon';
 const MESSAGE_NOTIFY_STORAGE_KEY = 'messageNotifyEnabled';
+const TEXT_OPACITY_STORAGE_KEY = 'textOpacity';
+const BORDER_OPACITY_STORAGE_KEY = 'borderOpacity';
+const PARTICIPANT_ALIASES_STORAGE_KEY = 'participantAliases';
+let participantAliases = Object.create(null);
+try {
+  const saved = JSON.parse(localStorage.getItem(PARTICIPANT_ALIASES_STORAGE_KEY) || '{}');
+  if (saved && typeof saved === 'object' && !Array.isArray(saved)) {
+    for (const [id, alias] of Object.entries(saved)) {
+      if (typeof alias === 'string' && alias.trim()) participantAliases[id] = alias.trim().slice(0, 40);
+    }
+  }
+} catch { /* Ignore malformed local preferences. */ }
+let editingParticipantId = null;
 const APP_ICON_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.ico', '.icns']);
 let selectedAppIcon = localStorage.getItem(APP_ICON_STORAGE_KEY) || '';
 let messageNotifyEnabled = localStorage.getItem(MESSAGE_NOTIFY_STORAGE_KEY) !== 'false';
@@ -206,12 +225,192 @@ function initializeZoomControls() {
   });
 }
 
-// 초기화
+function initializeTextOpacity() {
+  const slider = document.getElementById('textOpacitySlider');
+  const value = document.getElementById('textOpacityValue');
+  const appContainer = document.querySelector('.app-container');
+
+  function update(rawValue, save = false) {
+    const parsed = rawValue === null || String(rawValue).trim() === '' ? 100 : Number(rawValue);
+    const opacity = Number.isFinite(parsed) ? Math.min(100, Math.max(0, Math.round(parsed))) : 100;
+    slider.value = String(opacity);
+    value.textContent = `${opacity}%`;
+    appContainer.style.setProperty('--text-opacity', `${opacity}%`);
+    // At the default, keep the theme's original text rendering untouched.
+    appContainer.toggleAttribute('data-text-opacity', opacity !== 100);
+    if (save) localStorage.setItem(TEXT_OPACITY_STORAGE_KEY, String(opacity));
+  }
+
+  update(localStorage.getItem(TEXT_OPACITY_STORAGE_KEY));
+  slider.addEventListener('input', () => update(slider.value, true));
+}
+
+function initializeBorderOpacity() {
+  const slider = document.getElementById('borderOpacitySlider');
+  const value = document.getElementById('borderOpacityValue');
+  const container = document.querySelector('.app-container');
+  const borders = [];
+  // Use authored colors so themes, hover states and newly rendered rows retain
+  // their own colors. Only border color alpha changes, never element opacity.
+  function collect(rules) {
+    for (const rule of rules) {
+      if (rule.cssRules) collect(rule.cssRules);
+      if (!rule.style) continue;
+      const colors = ['top', 'right', 'bottom', 'left'].flatMap(side => {
+        const property = `border-${side}-color`;
+        const authoredColor = rule.style.getPropertyValue(property);
+        const color = authoredColor === 'initial' ? 'currentColor' : authoredColor;
+        return color && CSS.supports('color', `color-mix(in srgb, ${color} 50%, transparent)`)
+          ? [{ property, color, priority: rule.style.getPropertyPriority(property) }] : [];
+      });
+      if (colors.length) borders.push({ style: rule.style, original: rule.style.cssText, colors });
+    }
+  }
+  collect(document.querySelector('link[href="styles.css"]').sheet.cssRules);
+  function update(rawValue, save = false) {
+    const parsed = rawValue === null || String(rawValue).trim() === '' ? 100 : Number(rawValue);
+    const opacity = Number.isFinite(parsed) ? Math.min(100, Math.max(0, Math.round(parsed))) : 100;
+    slider.value = String(opacity);
+    value.textContent = `${opacity}%`;
+    container.style.setProperty('--border-opacity', `${opacity}%`);
+    for (const { style, original, colors } of borders) {
+      style.cssText = original;
+      if (opacity !== 100) {
+        for (const { property, color, priority } of colors) {
+          style.setProperty(property, `color-mix(in srgb, ${color} var(--border-opacity, 100%), transparent)`, priority);
+        }
+      }
+    }
+    if (save) localStorage.setItem(BORDER_OPACITY_STORAGE_KEY, String(opacity));
+  }
+  update(localStorage.getItem(BORDER_OPACITY_STORAGE_KEY));
+  slider.addEventListener('input', () => update(slider.value, true));
+}
+
+function participantDisplayName(id, originalName = id) {
+  return (id !== userId && participantAliases[id]) || originalName || id;
+}
+
+function setParticipantName(element, id, originalName = id, emoji = false) {
+  element.dataset.participantId = id;
+  element.dataset.originalName = originalName || id;
+  element.dataset.originalEmoji = String(Boolean(emoji));
+  const hasAlias = id !== userId && Boolean(participantAliases[id]);
+  element.textContent = participantDisplayName(id, originalName);
+  const messageText = element.closest('.message')?.querySelector('.message-text');
+  if (messageText) messageText.dataset.displayName = element.textContent;
+  element.classList.toggle('emoji-nickname', Boolean(emoji) && !hasAlias);
+  element.classList.toggle('text-nickname', !emoji || hasAlias);
+  element.style.color = generateUserColor(id);
+  if (id !== userId) {
+    element.setAttribute('role', 'button');
+    element.tabIndex = 0;
+    element.title = `${id} · 내 화면의 별명 변경`;
+    element.setAttribute('aria-label', `${element.textContent} (${id}) 별명 변경`);
+  }
+}
+
+function participantNameMarkup(className, id, originalName = id, emoji = false) {
+  const element = document.createElement('span');
+  element.className = className;
+  setParticipantName(element, id, originalName, emoji);
+  return element.outerHTML;
+}
+
+function showParticipantAlias(id) {
+  if (!id || id === userId) return;
+  editingParticipantId = id;
+  document.getElementById('participantAliasIdentity').textContent = `사용자 ID: ${id}`;
+  document.getElementById('participantAliasInput').value = participantAliases[id] || '';
+  document.getElementById('participantAliasModal').classList.add('active');
+  document.getElementById('participantAliasInput').focus();
+}
+
+function renderParticipants() {
+  const list = document.getElementById('participantsList');
+  list.replaceChildren();
+  const participants = new Map(Object.entries(currentRoomUsers));
+  document.querySelectorAll('[data-participant-id]').forEach(element => {
+    if (!participants.has(element.dataset.participantId)) {
+      participants.set(element.dataset.participantId, element.dataset.originalName);
+    }
+  });
+  for (const [id, name] of participants) {
+    const row = document.createElement('div');
+    row.className = 'participant-row';
+    const label = document.createElement('span');
+    setParticipantName(label, id, name);
+    row.appendChild(label);
+    const identity = document.createElement('small');
+    identity.textContent = id === userId ? `${id} (나)` : id;
+    row.appendChild(identity);
+    list.appendChild(row);
+  }
+  if (!participants.size) list.textContent = '아직 참여자가 없습니다.';
+}
+
+function saveParticipantAlias(reset = false) {
+  const id = editingParticipantId;
+  if (!id || id === userId) return;
+  const alias = reset ? '' : document.getElementById('participantAliasInput').value.trim().slice(0, 40);
+  if (alias) participantAliases[id] = alias;
+  else delete participantAliases[id];
+  localStorage.setItem(PARTICIPANT_ALIASES_STORAGE_KEY, JSON.stringify(participantAliases));
+  document.querySelectorAll('[data-participant-id]').forEach(element => {
+    setParticipantName(element, element.dataset.participantId, element.dataset.originalName, element.dataset.originalEmoji === 'true');
+  });
+  updateTypingIndicator();
+  document.querySelectorAll('.message-unread[data-read-by]').forEach(element => renderUnread(element, JSON.parse(element.dataset.readBy)));
+  hideChatMentionAutocomplete();
+  hideMentionAutocomplete();
+  renderParticipants();
+  document.getElementById('participantAliasModal').classList.remove('active');
+}
+
+function initializeParticipantAliases() {
+  document.getElementById('participantSettingsMenuItem').addEventListener('click', () => {
+    document.getElementById('settingsModal').classList.remove('active');
+    renderParticipants();
+    document.getElementById('participantsModal').classList.add('active');
+  });
+  document.getElementById('participantsBtn').addEventListener('click', () => {
+    renderParticipants();
+    document.getElementById('participantsModal').classList.add('active');
+  });
+  document.getElementById('closeParticipantsBtn').addEventListener('click', () => document.getElementById('participantsModal').classList.remove('active'));
+  document.getElementById('cancelParticipantAliasBtn').addEventListener('click', () => document.getElementById('participantAliasModal').classList.remove('active'));
+  document.getElementById('saveParticipantAliasBtn').addEventListener('click', () => saveParticipantAlias());
+  document.getElementById('resetParticipantAliasBtn').addEventListener('click', () => saveParticipantAlias(true));
+  document.getElementById('participantAliasInput').addEventListener('keydown', event => {
+    if (event.key === 'Enter' && !event.isComposing) saveParticipantAlias();
+  });
+  const activate = event => {
+    const name = event.target.closest('[data-participant-id][role="button"]');
+    if (!name) return;
+    if (event.type === 'keydown') {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+    }
+    showParticipantAlias(name.dataset.participantId);
+  };
+  document.addEventListener('click', activate);
+  document.addEventListener('keydown', activate);
+}
+
+function updateSummaryAvailability() { summaryUI.update(); }
+function summarizeCurrentConversation() { return summaryUI.request(); }
+function resetConversationSummary() { summaryUI.reset(); }
+function initializeConversationSummary() { summaryUI.initialize(); }
+
 document.addEventListener('DOMContentLoaded', () => {
   // 저장된 테마 적용
   applyTheme(currentTheme, false);
   applySelectedAppIcon();
   initializeZoomControls();
+  initializeTextOpacity();
+  initializeBorderOpacity();
+  initializeParticipantAliases();
+  initializeConversationSummary();
   
   // 서버 주소 모달 표시 (저장된 주소가 없거나 연결 실패 시)
   const savedServerUrl = localStorage.getItem('serverUrl');
@@ -531,6 +730,16 @@ function setupEventListeners() {
     document.getElementById('settingsModal').classList.remove('active');
   });
 
+  // 비주류 테마 하위 선택
+  document.getElementById('otherThemesBtn').addEventListener('click', () => setOtherThemesVisible(true));
+  document.getElementById('backToPrimaryThemesBtn').addEventListener('click', () => setOtherThemesVisible(false));
+  document.getElementById('otherThemeOptions').addEventListener('keydown', event => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      setOtherThemesVisible(false);
+    }
+  });
+
   // 테마 모달 확인 버튼
   document.getElementById('confirmThemeBtn').addEventListener('click', () => {
     applyThemeFromModal();
@@ -683,7 +892,8 @@ function connectToServer() {
     socket.emit('join', { 
       userId,
       emoji: selectedEmoji || null,
-      roomId: currentRoomId 
+      roomId: currentRoomId,
+      summaryRangeId: summaryUI.rangeId()
     });
   });
 
@@ -697,6 +907,7 @@ function connectToServer() {
   });
 
   socket.on('disconnect', () => {
+    resetConversationSummary();
     console.log('서버 연결이 끊어졌습니다.');
   });
 
@@ -709,6 +920,8 @@ function connectToServer() {
   socket.on('roomData', (data) => {
     currentRoomId = data.roomId;
     currentRoomType = data.type || 'chat';
+    currentRoomUsers = data.roomUsers || {};
+    summaryUI.enter(data);
     resetTypingIndicator();
     document.getElementById('currentRoomName').textContent = data.name;
     document.getElementById('liveRoomName').textContent = data.name;
@@ -749,6 +962,7 @@ function connectToServer() {
 
   // 새 메시지 수신
   socket.on('message', (message) => {
+    summaryUI.add(message);
     console.log('서버에서 메시지 수신:', { 
       userId: message.userId, 
       emoji: message.emoji, 
@@ -791,11 +1005,13 @@ function connectToServer() {
 
   // 메시지 삭제됨
   socket.on('messageDeleted', (data) => {
+    summaryUI.remove(data.messageId);
     removeMessageFromList(data.messageId);
   });
 
   // 전체 메시지 삭제됨
   socket.on('allMessagesCleared', () => {
+    summaryUI.clear();
     document.getElementById('messages').innerHTML = '';
     updateScrollToBottomButton();
   });
@@ -831,7 +1047,7 @@ function connectToServer() {
         const sectionId = section.dataset.sectionId;
         // 이모티콘 정보도 함께 저장
         const nicknameSpan = section.querySelector('.live-section-nickname');
-        const emoji = nicknameSpan && nicknameSpan.classList.contains('emoji-nickname') ? nicknameSpan.textContent : null;
+        const emoji = nicknameSpan?.dataset.originalEmoji === 'true' ? nicknameSpan.dataset.originalName : null;
         if (contentUserId) {
           liveContent[contentUserId] = { text, sectionId, emoji, displayName: emoji || contentUserId };
         }
@@ -993,6 +1209,7 @@ function connectToServer() {
     // 다른 방에서 태깅된 경우 해당 방으로 이동할지 물어보기
     if (data.roomId !== currentRoomId) {
       showConfirm('다른 방에서 태깅되었습니다. 해당 방으로 이동하시겠습니까?', () => {
+        resetConversationSummary();
         socket.emit('changeRoom', { roomId: data.roomId });
       });
     }
@@ -1010,14 +1227,7 @@ function connectToServer() {
       if (messageElement) {
         const nicknameSpan = messageElement.querySelector('.message-nickname');
         if (nicknameSpan) {
-          if (message.emoji) {
-            nicknameSpan.className = 'message-nickname emoji-nickname';
-            nicknameSpan.textContent = message.emoji;
-          } else {
-            nicknameSpan.className = 'message-nickname text-nickname';
-            nicknameSpan.textContent = message.userId;
-            nicknameSpan.style.color = generateUserColor(message.userId);
-          }
+          setParticipantName(nicknameSpan, message.userId, message.emoji || message.userId, Boolean(message.emoji));
         }
       }
     });
@@ -1044,6 +1254,7 @@ function updateRoomsList(rooms) {
 
     roomItem.addEventListener('click', () => {
       if (room.id !== currentRoomId) {
+        resetConversationSummary();
         socket.emit('changeRoom', { roomId: room.id });
       }
     });
@@ -1107,9 +1318,7 @@ function addMessage(message, options = {}) {
   }
   
   const displayName = emojiToDisplay || message.userId;
-  const nicknameDisplay = emojiToDisplay 
-    ? `<span class="message-nickname emoji-nickname">${emojiToDisplay}</span>`
-    : `<span class="message-nickname text-nickname" style="color: ${generateUserColor(message.userId)};">${escapeHtml(message.userId)}</span>`;
+  const nicknameDisplay = participantNameMarkup('message-nickname', message.userId, emojiToDisplay || message.userId, Boolean(emojiToDisplay));
 
   // 내 메시지는 시간-닉네임 순서, 다른 사람 메시지는 닉네임-시간 순서
   if (isAuthor) {
@@ -1143,7 +1352,7 @@ function addMessage(message, options = {}) {
   // displayName 데이터 저장
   const messageTextElement = messageDiv.querySelector('.message-text');
   if (messageTextElement) {
-    messageTextElement.dataset.displayName = displayName;
+    messageTextElement.dataset.displayName = participantDisplayName(message.userId, displayName);
   }
 
   // 읽음 상태 초기화
@@ -1201,7 +1410,7 @@ function updateMessageUnread(messageId, readBy) {
 function renderUnread(unreadDiv, readBy) {
   const unreadUsers = Object.entries(currentRoomUsers)
     .filter(([uid]) => uid !== userId && !(readBy && readBy[uid]))
-    .map(([, displayName]) => displayName);
+    .map(([id, displayName]) => participantDisplayName(id, displayName));
   if (unreadUsers.length === 0) {
     unreadDiv.textContent = '';
     unreadDiv.style.display = 'none';
@@ -1313,7 +1522,7 @@ function resetTypingIndicator() {
 function updateTypingIndicator() {
   const indicator = document.getElementById('typingIndicator');
   if (typingUsers.size > 0) {
-    const users = Array.from(typingUsers.values());
+    const users = Array.from(typingUsers, ([id, name]) => escapeHtml(participantDisplayName(id, name)));
     indicator.innerHTML = `<span class="typing-user">${users.join(', ')}${users.length > 1 ? '이' : '가'} 입력중</span><span class="typing-dots" aria-hidden="true"><span class="dot">.</span><span class="dot">.</span><span class="dot">.</span></span>`;
     indicator.classList.add('typing-active');
   } else {
@@ -1421,9 +1630,7 @@ function addAnswer(answer) {
 
   // 답변 작성자 표시 (이모티콘이 있으면 이모티콘만, 없으면 userId)
   const displayName = answer.displayName || answer.emoji || answer.userId;
-  const answerAuthorDisplay = answer.emoji 
-    ? `<span class="sidebar-answer-author emoji-nickname">${answer.emoji}</span>`
-    : `<span class="sidebar-answer-author text-nickname" style="color: ${generateUserColor(answer.userId)};">${escapeHtml(answer.userId)}</span>`;
+  const answerAuthorDisplay = participantNameMarkup('sidebar-answer-author', answer.userId, answer.emoji || answer.userId, Boolean(answer.emoji));
 
   answerDiv.innerHTML = `
     <div class="answer-content">
@@ -1646,7 +1853,7 @@ function showMentionAutocomplete(query) {
   // 필터링
   const filtered = usersWithSections.filter(user => {
     if (query === '') return true;
-    const displayName = user.displayName || user.userId;
+    const displayName = participantDisplayName(user.userId, user.displayName || user.userId);
     return displayName.toLowerCase().includes(query) || user.userId.toLowerCase().includes(query);
   });
   
@@ -1672,8 +1879,8 @@ function showMentionAutocomplete(query) {
     item.className = 'mention-item';
     item.dataset.userId = user.userId;
     item.dataset.mentionType = 'user';
-    const displayName = user.displayName || user.userId;
-    const hasEmoji = user.emoji && /\p{Emoji}/u.test(user.emoji);
+    const displayName = participantDisplayName(user.userId, user.displayName || user.userId);
+    const hasEmoji = !participantAliases[user.userId] && user.emoji && /\p{Emoji}/u.test(user.emoji);
     item.innerHTML = hasEmoji
       ? `<span class="mention-emoji">${user.emoji}</span><span class="mention-name mention-id">${escapeHtml(user.userId)}</span>`
       : `<span class="mention-emoji">👤</span><span class="mention-name">${escapeHtml(displayName)}</span>`;
@@ -1704,10 +1911,8 @@ function getUsersWithSections() {
     if (userId && !userSet.has(userId)) {
       userSet.add(userId);
       const nicknameSpan = section.querySelector('.live-section-nickname');
-      const emoji = nicknameSpan && nicknameSpan.classList.contains('emoji-nickname') 
-        ? nicknameSpan.textContent 
-        : null;
-      const displayName = emoji || userId;
+      const emoji = nicknameSpan?.dataset.originalEmoji === 'true' ? nicknameSpan.dataset.originalName : null;
+      const displayName = participantDisplayName(userId, emoji || userId);
       users.push({ userId, emoji, displayName });
     }
   });
@@ -1752,7 +1957,7 @@ function selectMentionItem(item) {
   } else {
     const userId = item.dataset.userId;
     const displayName = item.querySelector('.mention-name').textContent;
-    mentionText = `@${displayName}`;
+    mentionText = `@${item.dataset.userId}`;
   }
   
   // @ 이후 텍스트를 mentionText로 교체
@@ -1772,7 +1977,7 @@ function selectMentionItem(item) {
     } else {
       socket.emit('mentionUser', { 
         targetUserId: item.dataset.userId,
-        roomId: currentRoomId 
+        roomId: currentRoomId
       });
     }
   }
@@ -1845,7 +2050,7 @@ function showChatMentionAutocomplete(query) {
   // currentRoomUsers + 자신 제외
   const allUsers = Object.entries(currentRoomUsers)
     .filter(([uid]) => uid !== userId)
-    .map(([uid, displayName]) => ({ userId: uid, displayName }));
+    .map(([uid, displayName]) => ({ userId: uid, displayName: participantDisplayName(uid, displayName) }));
 
   const filtered = query === ''
     ? allUsers
@@ -1870,7 +2075,7 @@ function showChatMentionAutocomplete(query) {
     item.dataset.userId = u.userId;
     item.dataset.mentionType = 'user';
     // displayName이 이모티콘인지 텍스트인지 판단
-    const isEmoji = /\p{Emoji}/u.test(u.displayName) && u.displayName.length <= 4;
+    const isEmoji = !participantAliases[u.userId] && /\p{Emoji}/u.test(u.displayName) && u.displayName.length <= 4;
     item.innerHTML = isEmoji
       ? `<span class="mention-emoji">${u.displayName}</span><span class="mention-name mention-id">${escapeHtml(u.userId)}</span>`
       : `<span class="mention-emoji">👤</span><span class="mention-name">${escapeHtml(u.displayName)}</span>`;
@@ -1911,7 +2116,7 @@ function selectChatMentionItem(item) {
 
   const mentionType = item.dataset.mentionType;
   const displayName = item.querySelector('.mention-name').textContent;
-  const mentionText = mentionType === 'all' ? '@모든사용자' : `@${displayName}`;
+  const mentionText = mentionType === 'all' ? '@모든사용자' : `@${item.dataset.userId}`;
 
   const newText = text.substring(0, lastAtIndex) + mentionText + ' ' + text.substring(cursorPos);
   input.value = newText;
@@ -1947,7 +2152,22 @@ function showThemeModal() {
     }
   });
   
+  const selectedRadio = Array.from(themeRadios).find(radio => radio.checked);
+  document.getElementById('themeCurrentSelection').textContent = `현재: ${selectedRadio?.nextElementSibling.textContent || currentTheme}`;
+  setOtherThemesVisible(false, false);
   themeModal.classList.add('active');
+  (selectedRadio?.closest('[hidden]') ? document.getElementById('otherThemesBtn') : selectedRadio)?.focus();
+}
+
+function setOtherThemesVisible(visible, moveFocus = true) {
+  document.getElementById('primaryThemeOptions').hidden = visible;
+  const otherOptions = document.getElementById('otherThemeOptions');
+  otherOptions.hidden = !visible;
+  const openButton = document.getElementById('otherThemesBtn');
+  openButton.setAttribute('aria-expanded', String(visible));
+  if (moveFocus) {
+    (visible ? otherOptions.querySelector('input:checked') || otherOptions.querySelector('input') : openButton).focus();
+  }
 }
 
 function showUserInfoModal() {
@@ -2237,15 +2457,7 @@ function displayLiveContentBySections(liveContent, sectionsList) {
               if (userInfo) {
                 const nicknameSpan = userSection.querySelector('.live-section-nickname');
                 if (nicknameSpan) {
-                  if (userInfo.emoji) {
-                    nicknameSpan.className = 'live-section-nickname emoji-nickname';
-                    nicknameSpan.textContent = userInfo.emoji;
-                  } else {
-                    const color = generateUserColor(contentUserId);
-                    nicknameSpan.className = 'live-section-nickname text-nickname';
-                    nicknameSpan.style.color = color;
-                    nicknameSpan.textContent = contentUserId;
-                  }
+                  setParticipantName(nicknameSpan, contentUserId, userInfo.emoji || contentUserId, Boolean(userInfo.emoji));
                 }
               }
             }
@@ -2396,9 +2608,7 @@ function createUserSection(userId, text, sectionId, isOwner, userInfo = null) {
   
   // 표시 이름 (이모티콘이 있으면 이모티콘만, 없으면 userId)
   const displayName = (userInfo && userInfo.displayName) || (userInfo && userInfo.emoji) || userId;
-  const nicknameDisplay = (userInfo && userInfo.emoji)
-    ? `<span class="live-section-nickname emoji-nickname">${userInfo.emoji}</span>`
-    : `<span class="live-section-nickname text-nickname" style="color: ${generateUserColor(userId)};">${escapeHtml(userId)}</span>`;
+  const nicknameDisplay = participantNameMarkup('live-section-nickname', userId, (userInfo && userInfo.emoji) || userId, Boolean(userInfo && userInfo.emoji));
   
   section.innerHTML = `
     <div class="live-section-header">
@@ -2513,15 +2723,7 @@ function updateLiveContentSection(userId, text, sectionId, userInfo = null) {
     if (userInfo) {
       const nicknameSpan = userSection.querySelector('.live-section-nickname');
       if (nicknameSpan) {
-        if (userInfo.emoji) {
-          nicknameSpan.className = 'live-section-nickname emoji-nickname';
-          nicknameSpan.textContent = userInfo.emoji;
-        } else {
-          const color = generateUserColor(userId);
-          nicknameSpan.className = 'live-section-nickname text-nickname';
-          nicknameSpan.style.color = color;
-          nicknameSpan.textContent = userId;
-        }
+        setParticipantName(nicknameSpan, userId, userInfo.emoji || userId, Boolean(userInfo.emoji));
       }
     }
     

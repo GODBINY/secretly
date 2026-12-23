@@ -1,10 +1,15 @@
+require('./load-env');
 const express = require('express');
 const https = require('https');
 const fs = require('fs');
 const { Server } = require('socket.io');
 const cors = require('cors');
 const path = require('path');
+const { loadAuthorizedUsers } = require('./auth');
+const { summaryConfig, createGroqSummarizer, createSummaryHandler } = require('./summary');
 
+const { prepareRoom, recordRead, snapshotRange } = require('./summary-range');
+const { randomUUID } = require('crypto');
 const app = express();
 
 // SSL 인증서 로드
@@ -33,8 +38,24 @@ const io = new Server(server, {
 // 데이터 저장소 (메모리 기반)
 const rooms = new Map(); // roomId -> { name, type, messages, notice, answers, users, liveContent, sections }
 const users = new Map(); // socketId -> { userId, emoji, currentRoom, selectedSection }
+const groqConfig = summaryConfig();
+let summaryAuthorizedUsers = null;
+if (process.env.SECRETLY_AUTH_USERS_FILE) {
+  try { summaryAuthorizedUsers = loadAuthorizedUsers(process.env.SECRETLY_AUTH_USERS_FILE); }
+  catch { console.error('요약 인증 목록을 불러오지 못했습니다. 서버 설정을 확인하세요.'); }
+}
+const handleSummary = createSummaryHandler({
+  users, rooms, authorizedUsers: summaryAuthorizedUsers,
+  configured: Boolean(groqConfig.apiKey), summarize: createGroqSummarizer(groqConfig)
+});
 
 // 방에 접속 중인 사용자 목록 { userId: displayName }
+app.post('/private-summary', (req, res) => {
+  const socket = io.sockets.sockets.get(req.body?.socketId);
+  if (!socket || users.get(socket.id)?.userId !== req.body?.userId) return res.status(403).json({ ok: false, code: 'ACCESS_DENIED' });
+  handleSummary(socket, req.body, result => res.json(result));
+});
+
 function getRoomUsersDisplay(room) {
   const result = {};
   room.users.forEach(socketId => {
@@ -59,6 +80,7 @@ rooms.set(defaultRoomId, {
 
 // Socket.io 연결 처리
 io.on('connection', (socket) => {
+  socket.on('summarizeConversation', (data, reply) => handleSummary(socket, data, reply));
   console.log('새 사용자 연결:', socket.id);
 
   // 사용자 접속 처리
@@ -82,6 +104,7 @@ io.on('connection', (socket) => {
     if (!rooms.has(room)) {
       rooms.set(room, {
         name: room,
+        type: 'chat',
         messages: [],
         notice: null,
         answers: [],
@@ -102,11 +125,14 @@ io.on('connection', (socket) => {
 
     // 현재 방 정보 전송
     const currentRoom = rooms.get(room);
+    const summaryRange = snapshotRange(currentRoom, userId.trim(), data.summaryRangeId);
+    users.get(socket.id).summaryRange = summaryRange;
     socket.emit('roomData', {
       roomId: room,
       name: currentRoom.name,
       type: currentRoom.type,
       messages: currentRoom.messages,
+      summaryRange,
       notice: currentRoom.notice,
       answers: currentRoom.answers,
       roomUsers: getRoomUsersDisplay(currentRoom),
@@ -221,11 +247,13 @@ io.on('connection', (socket) => {
 
     // 새 방 데이터 전송
     const room = rooms.get(roomId);
+    user.summaryRange = snapshotRange(room, user.userId);
     socket.emit('roomData', {
       roomId: roomId,
       name: room.name,
       type: room.type,
       messages: room.messages,
+      summaryRange: user.summaryRange,
       notice: room.notice,
       answers: room.answers,
       roomUsers: getRoomUsersDisplay(room),
@@ -267,8 +295,10 @@ io.on('connection', (socket) => {
     
     console.log('메시지 생성:', { userId: user.userId, emoji: user.emoji, displayName });
     
+    prepareRoom(room);
     const message = {
-      id: Date.now().toString(),
+      id: randomUUID(),
+      sequence: ++room.nextSequence,
       userId: user.userId,
       emoji: user.emoji || null,
       displayName: displayName,
@@ -279,6 +309,7 @@ io.on('connection', (socket) => {
     };
 
     room.messages.push(message);
+    room.summaryReplies.set(user.userId, message.sequence);
     
     // 메시지 히스토리 제한 (최근 100개만 유지)
     if (room.messages.length > 100) {
@@ -348,6 +379,7 @@ io.on('connection', (socket) => {
     if (!room) return;
     const message = room.messages.find(m => m.id === data.messageId);
     if (!message) return;
+    recordRead(room, user.userId, message);
     if (!message.readBy) message.readBy = {};
     if (!message.readBy[user.userId]) {
       message.readBy[user.userId] = user.emoji || user.userId;
@@ -361,6 +393,7 @@ io.on('connection', (socket) => {
     if (!user) return;
     const room = rooms.get(user.currentRoom);
     if (!room) return;
+    recordRead(room, user.userId, room.messages.at(-1));
     const updates = [];
     room.messages.forEach(message => {
       if (!message.readBy) message.readBy = {};

@@ -64,12 +64,34 @@
           </div>
           <button id="transparentMinimizeBtn" class="btn-transparent-minimize" title="최소화" aria-label="최소화">_</button>
           <h3 id="currentRoomName">일반</h3>
+          <div class="typing-indicator" id="typingIndicator"></div>
           <div class="chat-header-actions">
+            <button id="participantsBtn" class="btn-participants" title="참여자 별명 설정" aria-label="참여자">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <circle cx="12" cy="8" r="3.5"/>
+                <path d="M5 21v-2a7 7 0 0 1 14 0v2"/>
+              </svg>
+            </button>
             <button id="transparentSettingsBtn" class="btn-transparent-settings" title="테마 설정">⚙️</button>
             <button id="clearAllMessagesBtn" class="btn-clear-all" title="전체 메시지 삭제" aria-label="전체 메시지 삭제" style="display: none;">🗑️</button>
-            <div class="typing-indicator" id="typingIndicator"></div>
           </div>
         </div>
+        <button id="summarizeConversationBtn" class="summary-action" aria-label="지난 대화 요약하기" title="지난 대화 요약하기" hidden>sum</button>
+        <section id="conversationSummaryPanel" class="summary-inline" aria-label="내 대화 요약" hidden>
+          <form id="summaryTokenForm" hidden>
+            <label for="summaryAccessToken">개인 접속 토큰</label>
+            <input id="summaryAccessToken" type="password" autocomplete="off" maxlength="512" placeholder="서버 운영자에게 받은 접속 토큰">
+            <button type="submit">저장하고 요약</button>
+          </form>
+          <p id="conversationSummaryStatus" role="status" aria-live="polite"></p>
+          <div id="conversationSummaryText"></div>
+          <div class="summary-controls">
+            <button id="requestConversationSummaryBtn" type="button">다시 요약</button>
+            <button id="replaceSummaryTokenBtn" type="button">토큰 교체</button>
+            <button id="deleteSummaryTokenBtn" type="button">토큰 삭제</button>
+            <button id="closeConversationSummaryBtn" type="button">닫기</button>
+          </div>
+        </section>
         <div class="messages" id="messages">
           <!-- 메시지가 여기에 표시됩니다 -->
         </div>
@@ -161,6 +183,7 @@
     <div class="modal-content">
       <h3>설정</h3>
       <div class="settings-menu">
+        <button class="settings-menu-item" id="participantSettingsMenuItem"><span>👥</span><div><strong>참여자 별명</strong><small>내 화면에만 표시할 이름을 설정합니다</small></div></button>
         <button class="settings-menu-item" id="themeSettingsMenuItem">
           <span>🎨</span>
           <div>
@@ -186,46 +209,94 @@
   <div class="modal" id="themeModal">
     <div class="modal-content">
       <h3>테마 설정</h3>
-      <div class="theme-selector">
-        <label class="theme-option">
-          <input type="radio" name="theme" value="default" checked>
-          <span>🌞 기본 모드</span>
-          <small>밝고 깔끔한 기본 테마</small>
-        </label>
-        <label class="theme-option">
-          <input type="radio" name="theme" value="dark">
-          <span>🌙 다크 모드</span>
-          <small>눈에 편안한 어두운 테마</small>
-        </label>
-        <label class="theme-option">
-          <input type="radio" name="theme" value="terminal">
-          <span>💻 터미널 모드</span>
-          <small>터미널처럼 보이는 테마 (일하다 들키면 안되니까 ㅎㅎ)</small>
-        </label>
-        <label class="theme-option">
-          <input type="radio" name="theme" value="notepad">
-          <span>📝 메모장 모드</span>
-          <small>채팅 버블 느낌을 줄인 심플한 메모장 스타일</small>
-        </label>
-        <label class="theme-option">
-          <input type="radio" name="theme" value="notepad-dark">
-          <span>🌑 메모장 다크 모드</span>
-          <small>메모장 스타일에 어두운 배경을 적용한 테마</small>
-        </label>
+      <div class="text-opacity-setting">
+        <div class="text-opacity-heading">
+          <label for="textOpacitySlider">글씨 투명도</label>
+          <output id="textOpacityValue" for="textOpacitySlider">100%</output>
+        </div>
+        <input id="textOpacitySlider" type="range" min="0" max="100" step="1" value="100" aria-describedby="textOpacityHelp">
+        <small id="textOpacityHelp">0%: 글씨 숨김 · 100%: 기존 선명도. 즉시 저장되며 배경에는 영향을 주지 않습니다.</small>
+      </div>
+      <div class="text-opacity-setting">
+        <div class="text-opacity-heading">
+          <label for="borderOpacitySlider">테두리 투명도</label>
+          <output id="borderOpacityValue" for="borderOpacitySlider">100%</output>
+        </div>
+        <input id="borderOpacitySlider" type="range" min="0" max="100" step="1" value="100" aria-describedby="borderOpacityHelp">
+        <small id="borderOpacityHelp">0%: 테두리 숨김 · 100%: 기존 선명도. 즉시 저장되며 글씨와 배경에는 영향을 주지 않습니다.</small>
+      </div>
+      <p id="themeCurrentSelection" aria-live="polite"></p>
+      <div class="theme-selector" id="primaryThemeOptions">
         <label class="theme-option">
           <input type="radio" name="theme" value="transparent">
-          <span>👻 투명 미니 (흰화면용)</span>
+          <span>투명미니(흰화면용)</span>
           <small>밝은 배경 위에 올려쓰는 투명 오버레이</small>
         </label>
         <label class="theme-option">
           <input type="radio" name="theme" value="transparent-dark">
-          <span>🌑 투명 미니 (다크모드용)</span>
+          <span>투명미니(다크모드용)</span>
           <small>어두운 배경 위에 올려쓰는 투명 오버레이 (흰/노란 글씨)</small>
+        </label>
+        <button type="button" class="theme-option theme-submenu-button" id="otherThemesBtn" aria-expanded="false" aria-controls="otherThemeOptions">
+          <span>비주류 테마</span>
+          <small>기본 · 다크 · 터미널 · 메모장 테마 선택 ›</small>
+        </button>
+      </div>
+      <div class="theme-selector" id="otherThemeOptions" hidden>
+        <button type="button" class="btn-secondary" id="backToPrimaryThemesBtn">← 테마 목록</button>
+        <label class="theme-option">
+          <input type="radio" name="theme" value="default" checked>
+          <span>기본모드</span>
+          <small>밝고 깔끔한 기본 테마</small>
+        </label>
+        <label class="theme-option">
+          <input type="radio" name="theme" value="dark">
+          <span>다크모드</span>
+          <small>눈에 편안한 어두운 테마</small>
+        </label>
+        <label class="theme-option">
+          <input type="radio" name="theme" value="terminal">
+          <span>터미널모드</span>
+          <small>터미널처럼 보이는 테마 (일하다 들키면 안되니까 ㅎㅎ)</small>
+        </label>
+        <label class="theme-option">
+          <input type="radio" name="theme" value="notepad">
+          <span>메모장모드</span>
+          <small>채팅 버블 느낌을 줄인 심플한 메모장 스타일</small>
+        </label>
+        <label class="theme-option">
+          <input type="radio" name="theme" value="notepad-dark">
+          <span>메모장다크모드</span>
+          <small>메모장 스타일에 어두운 배경을 적용한 테마</small>
         </label>
       </div>
       <div class="modal-buttons">
         <button id="confirmThemeBtn" class="btn-primary">적용</button>
         <button id="cancelThemeBtn" class="btn-secondary">취소</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="modal" id="participantsModal">
+    <div class="modal-content">
+      <h3>참여자 별명</h3>
+      <p>이름을 선택하면 내 화면에서만 쓸 별명을 설정할 수 있습니다.</p>
+      <div id="participantsList"></div>
+      <div class="modal-buttons"><button id="closeParticipantsBtn" class="btn-secondary">닫기</button></div>
+    </div>
+  </div>
+
+  <div class="modal" id="participantAliasModal">
+    <div class="modal-content">
+      <h3>내 화면의 별명</h3>
+      <p id="participantAliasIdentity"></p>
+      <label for="participantAliasInput">별명 (비워 두면 원래 이름)</label>
+      <input id="participantAliasInput" type="text" maxlength="40" autocomplete="off">
+      <small>내 화면에만 저장됩니다. 상대방의 이름은 바뀌지 않습니다.</small>
+      <div class="modal-buttons">
+        <button id="saveParticipantAliasBtn" class="btn-primary">저장</button>
+        <button id="resetParticipantAliasBtn" class="btn-secondary">초기화</button>
+        <button id="cancelParticipantAliasBtn" class="btn-secondary">취소</button>
       </div>
     </div>
   </div>

@@ -1,5 +1,8 @@
 const { app, BrowserWindow, ipcMain, Notification, nativeImage } = require('electron');
 const path = require('path');
+const { pathToFileURL } = require('url');
+const { createSummaryVault, sendSummary } = require('./summary-vault');
+let summaryVault;
 
 // Allow self-signed certs (existing behavior).
 app.commandLine.appendSwitch('ignore-certificate-errors');
@@ -78,6 +81,11 @@ function createWindow() {
 }
 
 app.whenReady().then(() => {
+  summaryVault = createSummaryVault({ directory: path.join(app.getPath('userData'), 'summary-tokens'), safeStorage: require('electron').safeStorage, send: sendSummary });
+  ipcMain.handle('private-summary', (event, payload) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== mainWindow.webContents.mainFrame || event.senderFrame.url !== pathToFileURL(path.join(__dirname, 'index.html')).href) return { ok: false, code: 'ACCESS_DENIED' };
+    return summaryVault(payload || {});
+  });
   createWindow();
 
   app.on('activate', () => {

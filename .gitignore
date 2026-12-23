@@ -4,6 +4,17 @@ node_modules/
 dist/
 build/
 .env
+.env.*
+!.env.example
 server/key.pem
 server/cert.pem
+server/authorized-users.json
+server/authorized-users.json.tmp
+summary-tokens/
+.tmp-*
+graphify-out/
+implementation-report.md
+setup-and-ui-report.md
+summary-followup-report.md
+summary-last-reply-report.md
 

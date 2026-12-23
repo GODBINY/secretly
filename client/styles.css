@@ -546,6 +546,7 @@ body {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-shrink: 0;
 }
 
 .btn-clear-all {
@@ -573,27 +574,41 @@ body {
 .chat-header h3 {
   font-size: 18px;
   color: #2c3e50;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .typing-indicator {
   font-size: 13px;
   color: #7f8c8d;
   font-style: italic;
-  display: none;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0 10px;
+  overflow: hidden;
+  white-space: nowrap;
+  visibility: hidden;
   align-items: center;
   gap: 2px;
 }
 
 .typing-indicator.typing-active {
-  display: flex;
+  visibility: visible;
 }
 
 .typing-user {
   margin-right: 2px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .typing-dots {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
   gap: 2px;
 }
@@ -826,25 +841,26 @@ body {
   width: 38px;
   height: 22px;
   border-radius: 999px;
-  background: #d8dde3;
-  transition: background 0.2s ease;
+  background: transparent;
+  border: 1px solid currentColor;
+  transition: border-color 0.2s ease;
 }
 
 .notify-toggle-track::after {
   content: '';
   position: absolute;
-  top: 3px;
-  left: 3px;
+  top: 2px;
+  left: 2px;
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+  background: transparent;
+  border: 1px solid currentColor;
   transition: transform 0.2s ease;
 }
 
 .notify-toggle input:checked + .notify-toggle-track {
-  background: #ff8a00;
+  background: transparent;
 }
 
 .notify-toggle input:checked + .notify-toggle-track::after {
@@ -856,6 +872,8 @@ body {
 }
 
 .input-area input {
+  background: transparent;
+  min-width: 0;
   flex: 1;
   padding: 12px;
   border: 1px solid #ddd;
@@ -864,16 +882,11 @@ body {
   outline: none;
 }
 
-.input-area input:focus {
-  border-color: #3498db;
-  box-shadow: 0 0 0 3px rgba(52, 152, 219, 0.1);
-}
-
 .input-area button {
   padding: 12px 25px;
-  background: #3498db;
-  color: white;
-  border: none;
+  background: transparent;
+  color: #2473a6;
+  border: 1px solid currentColor;
   border-radius: 20px;
   cursor: pointer;
   font-size: 14px;
@@ -882,7 +895,7 @@ body {
 }
 
 .input-area button:hover {
-  background: #2980b9;
+  background: transparent;
   transform: scale(1.05);
 }
 
@@ -1520,6 +1533,23 @@ body {
   background: #f0f8ff;
 }
 
+.theme-selector[hidden] {
+  display: none;
+}
+
+.theme-submenu-button {
+  width: 100%;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+#themeCurrentSelection {
+  margin-bottom: 12px;
+  font-size: 13px;
+}
+
 .theme-option input[type="radio"] {
   margin-right: 10px;
   cursor: pointer;
@@ -1582,7 +1612,7 @@ body {
 }
 
 .theme-dark .input-area input {
-  background: #3a3a3a;
+  background: transparent;
   color: #e0e0e0;
   border-color: #4a4a4a;
 }
@@ -1633,13 +1663,13 @@ body {
 }
 
 .theme-dark .input-area button {
-  background: #4a4a4a;
+  background: transparent;
   color: #e0e0e0;
   border: 1px solid #5a5a5a;
 }
 
 .theme-dark .input-area button:hover {
-  background: #5a5a5a;
+  background: transparent;
 }
 
 .theme-dark .btn-primary {
@@ -1769,7 +1799,7 @@ body {
 }
 
 .theme-terminal .input-area input {
-  background: #000000;
+  background: transparent;
   color: #00ff00;
   border: 1px solid #00ff00;
   font-family: 'Courier New', 'Monaco', 'Menlo', 'Consolas', monospace;
@@ -1777,18 +1807,12 @@ body {
   border-radius: 0;
 }
 
-.theme-terminal .input-area input:focus {
-  border-color: #00ff00;
-  box-shadow: 0 0 5px rgba(0, 255, 0, 0.5);
-  outline: none;
-}
-
 .theme-terminal .input-area input::placeholder {
   color: #00aa00;
 }
 
 .theme-terminal .input-area button {
-  background: #000000;
+  background: transparent;
   color: #00ff00;
   border: 1px solid #00ff00;
   font-family: 'Courier New', 'Monaco', 'Menlo', 'Consolas', monospace;
@@ -1798,7 +1822,7 @@ body {
 }
 
 .theme-terminal .input-area button:hover {
-  background: #001100;
+  background: transparent;
   box-shadow: 0 0 5px rgba(0, 255, 0, 0.5);
 }
 
@@ -1961,12 +1985,6 @@ body {
   border-radius: 0;
 }
 
-.theme-terminal .live-input-area textarea:focus {
-  border-color: #00ff00;
-  box-shadow: 0 0 5px rgba(0, 255, 0, 0.5);
-  outline: none;
-}
-
 .theme-terminal .live-input-area textarea::placeholder {
   color: #00aa00;
 }
@@ -2116,19 +2134,20 @@ body.theme-notepad {
 }
 
 .theme-notepad .input-area input {
-  background: #fffcf2;
+  background: transparent;
   border: 1px solid #cfc4aa;
   border-radius: 4px;
   color: #3f382f;
 }
 
 .theme-notepad .input-area button {
-  background: #8a7b64;
+  color: #3f382f;
+  background: transparent;
   border-radius: 4px;
 }
 
 .theme-notepad .input-area button:hover {
-  background: #746754;
+  background: transparent;
 }
 
 .theme-notepad .scroll-to-bottom-btn {
@@ -2234,11 +2253,6 @@ body.theme-notepad {
   border-radius: 0;
   background: transparent;
   padding: 10px 4px;
-}
-
-.theme-notepad .input-area input:focus {
-  border-color: #9a8e76;
-  box-shadow: none;
 }
 
 .theme-notepad .input-area button {
@@ -2412,20 +2426,15 @@ body.theme-notepad-dark {
   color: #4a4d56;
 }
 
-.theme-notepad-dark .input-area input:focus {
-  border-color: #5a7a6a;
-  box-shadow: none;
-}
-
 .theme-notepad-dark .input-area button {
-  background: #3a4448;
+  background: transparent;
   color: #c4c0b4;
   border-radius: 4px;
   min-width: 52px;
 }
 
 .theme-notepad-dark .input-area button:hover {
-  background: #48555a;
+  background: transparent;
 }
 
 .theme-notepad-dark .scroll-to-bottom-btn {
@@ -2534,11 +2543,6 @@ body.theme-notepad-dark {
   resize: vertical;
   outline: none;
   margin-bottom: 10px;
-}
-
-.live-input-area textarea:focus {
-  border-color: #3498db;
-  box-shadow: 0 0 0 3px rgba(52, 152, 219, 0.1);
 }
 
 .live-input-actions {
@@ -2743,7 +2747,7 @@ body.theme-notepad-dark {
 }
 
 .theme-transparent .input-area input {
-  background: rgba(255,255,255,0.6);
+  background: transparent;
   border: 1px solid rgba(0,0,0,0.15);
   border-radius: 12px;
   font-size: 12px;
@@ -2756,7 +2760,7 @@ body.theme-notepad-dark {
 }
 
 .theme-transparent .input-area button {
-  background: rgba(0,0,0,0.15);
+  background: transparent;
   color: rgba(0,0,0,0.7);
   border: none;
   border-radius: 10px;
@@ -2766,7 +2770,7 @@ body.theme-notepad-dark {
 }
 
 .theme-transparent .input-area button:hover {
-  background: rgba(0,0,0,0.25);
+  background: transparent;
 }
 
 .theme-transparent .notify-toggle {
@@ -2774,11 +2778,11 @@ body.theme-notepad-dark {
 }
 
 .theme-transparent .notify-toggle-track {
-  background: rgba(0,0,0,0.14);
+  background: transparent;
 }
 
 .theme-transparent .notify-toggle input:checked + .notify-toggle-track {
-  background: rgba(255,138,0,0.9);
+  background: transparent;
 }
 
 /* 투명 테마 전용 설정 버튼 */
@@ -3008,7 +3012,7 @@ body.theme-notepad-dark {
 }
 
 .theme-transparent-dark .input-area input {
-  background: rgba(0,0,0,0.4);
+  background: transparent;
   border: 1px solid rgba(255,255,255,0.2);
   border-radius: 12px;
   font-size: 12px;
@@ -3021,7 +3025,7 @@ body.theme-notepad-dark {
 }
 
 .theme-transparent-dark .input-area button {
-  background: rgba(255,255,255,0.15);
+  background: transparent;
   color: rgba(255,255,255,0.8);
   border: none;
   border-radius: 10px;
@@ -3031,7 +3035,7 @@ body.theme-notepad-dark {
 }
 
 .theme-transparent-dark .input-area button:hover {
-  background: rgba(255,255,255,0.25);
+  background: transparent;
 }
 
 .theme-transparent-dark .notify-toggle {
@@ -3039,11 +3043,11 @@ body.theme-notepad-dark {
 }
 
 .theme-transparent-dark .notify-toggle-track {
-  background: rgba(255,255,255,0.18);
+  background: transparent;
 }
 
 .theme-transparent-dark .notify-toggle input:checked + .notify-toggle-track {
-  background: rgba(255,138,0,0.92);
+  background: transparent;
 }
 
 .theme-transparent-dark .btn-transparent-settings {
@@ -3098,3 +3102,205 @@ body.theme-notepad-dark {
   color: rgba(255,220,100,0.5);
 }
 
+
+/* Transparent composer controls retain theme colors and keyboard focus. */
+.notify-toggle-label::after {
+  content: ' OFF';
+  display: inline-block;
+  min-width: 4ch;
+  text-align: right;
+}
+
+.notify-toggle input:checked ~ .notify-toggle-label::after {
+  content: ' ON';
+}
+
+.notify-toggle input:focus-visible + .notify-toggle-track {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.theme-dark .notify-toggle,
+.theme-notepad-dark .notify-toggle {
+  color: #c4c0b4;
+}
+
+.theme-terminal .notify-toggle {
+  color: #00ff00;
+}
+
+#sendBtn {
+  border: 1px solid currentColor;
+}
+
+#sendBtn:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.theme-transparent #messageInput::placeholder {
+  color: rgba(0,0,0,0.6);
+}
+
+.theme-transparent-dark #messageInput::placeholder {
+  color: rgba(255,255,255,0.65);
+}
+
+/* Fade glyphs only: preserve theme colors, backgrounds, borders and toggles. */
+.app-container[data-text-opacity] *,
+.app-container[data-text-opacity] *::before,
+.app-container[data-text-opacity] *::after,
+.app-container[data-text-opacity] input::placeholder,
+.app-container[data-text-opacity] textarea::placeholder {
+  -webkit-text-fill-color: color-mix(in srgb, currentColor var(--text-opacity), transparent);
+}
+
+/* Keep settings and window controls discoverable even with hidden chat text. */
+.app-container[data-text-opacity] :is(.btn-theme-settings, .btn-transparent-settings, .btn-win-ctrl, .btn-transparent-minimize) {
+  -webkit-text-fill-color: currentColor;
+}
+
+.text-opacity-setting {
+  margin-bottom: 18px;
+  padding: 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: #243447;
+}
+
+.text-opacity-heading {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 14px;
+}
+
+#textOpacitySlider, #borderOpacitySlider {
+  display: block;
+  width: 100%;
+  margin: 12px 0;
+  accent-color: #2473a6;
+}
+
+#textOpacityHelp, #borderOpacityHelp {
+  display: block;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Shrink nested flex items to the window, including unbroken URLs. */
+.main-content, .chat-container, .live-container, .messages,
+.message, .message-line, .message-text, .message-header,
+.input-area, .live-sections, .live-section {
+  min-width: 0;
+}
+
+.message-line, .message-header {
+  max-width: 100%;
+}
+
+.message-text, .live-section-content, .message-nickname, .message-unread {
+  overflow-wrap: anywhere;
+}
+
+.message-text {
+  white-space: pre-wrap;
+}
+
+.message-line {
+  flex-wrap: wrap;
+}
+
+.message-unread {
+  white-space: normal;
+  flex-shrink: 1;
+}
+
+.input-area > button, .input-area > .notify-toggle {
+  flex-shrink: 0;
+}
+
+/* The composer remains usable when the sidebar leaves a narrow chat column. */
+.input-area {
+  flex-wrap: wrap;
+}
+
+#messageInput {
+  flex-basis: 80px;
+}
+
+.btn-participants {
+  background: transparent;
+  color: inherit;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: 3px 6px;
+  cursor: pointer;
+}
+
+.btn-participants svg {
+  display: block;
+  opacity: 0.65;
+  stroke: color-mix(in srgb, currentColor var(--text-opacity, 100%), transparent);
+}
+
+.btn-participants:is(:hover, :focus-visible) svg {
+  opacity: 1;
+}
+
+[data-participant-id][role="button"] {
+  cursor: pointer;
+}
+
+[data-participant-id][role="button"]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
+.participant-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+
+#participantAliasIdentity {
+  overflow-wrap: anywhere;
+  margin-bottom: 12px;
+}
+
+.summary-action {
+  align-self: flex-start;
+  margin: 6px 12px;
+  padding: 5px 10px;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.summary-action[hidden] {
+  display: none;
+}
+
+.theme-dark :is(.summary-action, .btn-participants) { color: #e0e0e0; }
+.theme-terminal :is(.summary-action, .btn-participants) { color: #00ff00; }
+.theme-notepad-dark :is(.summary-action, .btn-participants) { color: #c4c0b4; }
+.theme-transparent-dark :is(.summary-action, .btn-participants) { color: rgba(255,255,255,0.8); }
+
+/* Private inline summary inherits theme and opacity preferences. */
+.summary-inline { flex: 0 0 auto; margin: 4px 12px; max-height: min(38vh, 240px); overflow: auto; min-width: 0; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.summary-inline[hidden], .summary-inline [hidden] { display: none; }
+.summary-inline form { display: flex; flex-wrap: wrap; gap: 5px; }
+.summary-inline input { min-width: 0; max-width: 100%; flex: 1 1 140px; }
+.summary-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.summary-inline button { color: inherit; background: transparent; font: inherit; padding: 2px 4px; }
+#conversationSummaryStatus { margin: 4px 0; }
+#conversationSummaryText { white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.6; }
+
+/* Typing and focus preserve the composer's authored colors and opacity. */
+#messageInput, #liveInput, .input-area, .live-input-area { outline: none; box-shadow: none; }
+#sendBtn { outline: none; }

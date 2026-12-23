@@ -7,6 +7,9 @@ files:
   - assets/**/*
   - server/**/*
   - package.json
+  - '!**/.env*'
+  - '!server/authorized-users.json'
+  - '!server/authorized-users.json.tmp'
 
 mac:
   category: public.app-category.social-networking
